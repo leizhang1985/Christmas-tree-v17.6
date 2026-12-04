@@ -1,0 +1,267 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Merry Christmas · Christmas-tree v17.6</title>
+<style>
+  :root{
+    --bg-top:#070b1d;
+    --bg-bottom:#13223f;
+    --gold:#ffd76a;
+    --tree-green:#1f7a4d;
+  }
+  *{margin:0;padding:0;box-sizing:border-box;}
+  html,body{height:100%;}
+  body{
+    font-family:"Segoe UI","PingFang SC","Microsoft YaHei",system-ui,sans-serif;
+    background:linear-gradient(180deg,var(--bg-top) 0%,var(--bg-bottom) 100%);
+    color:#fff;overflow:hidden;position:relative;
+    display:flex;flex-direction:column;align-items:center;
+  }
+  /* 背景星空 + 雪花 + 粒子树 画布 */
+  #scene{position:fixed;inset:0;width:100%;height:100%;z-index:0;}
+
+  /* 顶部标题 */
+  header{
+    position:relative;z-index:2;text-align:center;padding:clamp(18px,4vh,36px) 16px 0;
+  }
+  header h1{
+    font-size:clamp(1.6rem,5vw,2.8rem);
+    letter-spacing:.12em;font-weight:800;
+    background:linear-gradient(90deg,#ffe9a8,#ffb84d,#ffe9a8);
+    -webkit-background-clip:text;background-clip:text;color:transparent;
+    text-shadow:0 0 24px rgba(255,215,106,.25);
+  }
+  header p{
+    margin-top:8px;font-size:clamp(.85rem,2.4vw,1rem);
+    color:#c9d6ef;letter-spacing:.2em;
+  }
+
+  /* 树下礼物盒 */
+  .gifts{
+    position:relative;z-index:2;
+    position:absolute;bottom:clamp(14px,4vh,32px);
+    display:flex;gap:clamp(10px,3vw,22px);align-items:flex-end;
+  }
+  .gift{position:relative;border-radius:6px;box-shadow:0 10px 20px rgba(0,0,0,.35);}
+  .gift::before{ /* 竖丝带 */
+    content:"";position:absolute;left:50%;top:0;bottom:0;width:18%;
+    transform:translateX(-50%);background:rgba(255,255,255,.85);
+  }
+  .gift::after{ /* 横丝带 */
+    content:"";position:absolute;top:38%;left:0;right:0;height:20%;
+    background:rgba(255,255,255,.85);
+  }
+  .gift.g1{width:clamp(54px,12vw,78px);height:clamp(44px,10vw,60px);background:#c0392b;}
+  .gift.g2{width:clamp(44px,10vw,62px);height:clamp(36px,8vw,50px);background:#2e86de;}
+  .gift.g3{width:clamp(48px,11vw,68px);height:clamp(38px,9vw,54px);background:#27ae60;}
+  .gift .bow{
+    position:absolute;top:-10px;left:50%;transform:translateX(-50%);
+    width:26px;height:14px;
+  }
+  .gift .bow::before,.gift .bow::after{
+    content:"";position:absolute;top:0;width:13px;height:13px;border-radius:50% 50% 0 50%;
+    background:var(--gold);
+  }
+  .gift .bow::before{left:0;transform:rotate(-30deg);}
+  .gift .bow::after{right:0;transform:rotate(30deg) scaleX(-1);}
+
+  footer{
+    position:relative;z-index:2;margin-top:auto;padding:10px 16px;
+    font-size:.75rem;color:#8fa3c7;letter-spacing:.15em;text-align:center;
+  }
+</style>
+</head>
+<body>
+  <canvas id="scene"></canvas>
+
+  <header>
+    <h1>Merry Christmas</h1>
+    <p>愿这个冬天 温暖如雪</p>
+  </header>
+
+  <div class="gifts">
+    <div class="gift g1"><span class="bow"></span></div>
+    <div class="gift g2"><span class="bow"></span></div>
+    <div class="gift g3"><span class="bow"></span></div>
+  </div>
+
+  <footer>Christmas-tree v17.6 · Built with HTML / CSS / Canvas</footer>
+
+<script>
+(function(){
+  "use strict";
+  const canvas = document.getElementById("scene");
+  const ctx = canvas.getContext("2d");
+  let W = 0, H = 0, DPR = Math.min(window.devicePixelRatio || 1, 2);
+
+  // ---------- 基础尺寸 ----------
+  function resize(){
+    W = window.innerWidth; H = window.innerHeight;
+    canvas.width = W * DPR; canvas.height = H * DPR;
+    canvas.style.width = W + "px"; canvas.style.height = H + "px";
+    ctx.setTransform(DPR,0,0,DPR,0,0);
+    buildTree();
+  }
+
+  // ---------- 背景星星 ----------
+  let stars = [];
+  function buildStars(){
+    stars = [];
+    const n = Math.round((W * H) / 14000);
+    for(let i=0;i<n;i++){
+      stars.push({
+        x:Math.random()*W, y:Math.random()*H*0.7,
+        r:Math.random()*1.3+0.3,
+        p:Math.random()*Math.PI*2,
+        s:0.4+Math.random()*1.2
+      });
+    }
+  }
+
+  // ---------- 雪花 ----------
+  let flakes = [];
+  function buildFlakes(){
+    flakes = [];
+    const n = Math.round((W * H) / 12000);
+    for(let i=0;i<n;i++){
+      flakes.push({
+        x:Math.random()*W, y:Math.random()*H,
+        r:Math.random()*2.2+0.8,
+        vy:0.6+Math.random()*1.4,
+        vx:-0.4+Math.random()*0.8,
+        p:Math.random()*Math.PI*2
+      });
+    }
+  }
+
+  // ---------- 粒子圣诞树 ----------
+  let tree = {cx:0, topY:0, baseY:0, halfW:0, body:[], lights:[]};
+  const LIGHT_COLORS = ["#ff5a5a","#ffd76a","#5ad1ff","#c78bff","#7dff9b","#ff9de2"];
+
+  function buildTree(){
+    tree.cx = W/2;
+    tree.topY = H * 0.24;
+    tree.baseY = H * 0.82;
+    tree.halfW = Math.min(W*0.32, 260);
+
+    // 树身粒子：锥形区域内分层撒点
+    tree.body = [];
+    const layers = 90;
+    for(let i=0;i<layers;i++){
+      const t = i/(layers-1);              // 0 顶 → 1 底
+      const y = tree.topY + (tree.baseY - tree.topY) * t;
+      const half = tree.halfW * t;
+      const count = Math.round(6 + t*18);
+      for(let j=0;j<count;j++){
+        const x = tree.cx + (Math.random()*2-1) * half;
+        tree.body.push({
+          x:x, y:y + (Math.random()-0.5)*6,
+          r:Math.random()*1.6+0.8,
+          shade:0.35 + Math.random()*0.65,
+          tw:Math.random()*Math.PI*2
+        });
+      }
+    }
+
+    // 彩灯：沿轮廓与内部随机分布
+    tree.lights = [];
+    const lightN = 46;
+    for(let i=0;i<lightN;i++){
+      const t = 0.12 + Math.random()*0.85;
+      const y = tree.topY + (tree.baseY - tree.topY) * t;
+      const half = tree.halfW * t;
+      const side = Math.random() < 0.5 ? -1 : 1;
+      const x = tree.cx + side * half * Math.random()*0.9;
+      tree.lights.push({
+        x:x, y:y,
+        color:LIGHT_COLORS[i % LIGHT_COLORS.length],
+        p:Math.random()*Math.PI*2,
+        sp:1.5+Math.random()*2
+      });
+    }
+  }
+
+  // ---------- 绘制 ----------
+  function drawStars(t){
+    for(const s of stars){
+      const a = 0.4 + 0.6*Math.abs(Math.sin(s.p + t*0.001*s.s));
+      ctx.globalAlpha = a;
+      ctx.fillStyle = "#e8f1ff";
+      ctx.beginPath();ctx.arc(s.x,s.y,s.r,0,Math.PI*2);ctx.fill();
+    }
+    ctx.globalAlpha = 1;
+  }
+
+  function drawTree(t){
+    // 树干
+    ctx.fillStyle = "#5b3a22";
+    ctx.fillRect(tree.cx-14, tree.baseY-6, 28, 26);
+
+    // 树身粒子
+    for(const p of tree.body){
+      const g = Math.round(90*p.shade+40);
+      ctx.fillStyle = "rgba("+Math.round(g*0.35)+","+g+","+Math.round(g*0.55)+",0.9)";
+      ctx.beginPath();ctx.arc(p.x,p.y,p.r,0,Math.PI*2);ctx.fill();
+    }
+
+    // 彩灯（带光晕闪烁）
+    for(const l of tree.lights){
+      const on = 0.5 + 0.5*Math.sin(l.p + t*0.001*l.sp);
+      ctx.globalAlpha = 0.35 + 0.65*on;
+      ctx.shadowBlur = 12; ctx.shadowColor = l.color;
+      ctx.fillStyle = l.color;
+      ctx.beginPath();ctx.arc(l.x,l.y,3,0,Math.PI*2);ctx.fill();
+      ctx.shadowBlur = 0;
+    }
+    ctx.globalAlpha = 1;
+
+    // 顶部星星
+    const sx = tree.cx, sy = tree.topY - 14;
+    const pulse = 1 + 0.15*Math.sin(t*0.003);
+    ctx.save();
+    ctx.translate(sx,sy); ctx.scale(pulse,pulse);
+    ctx.shadowBlur = 22; ctx.shadowColor = "#ffd76a";
+    ctx.fillStyle = "#ffe9a8";
+    ctx.beginPath();
+    for(let i=0;i<10;i++){
+      const r = i%2===0 ? 16 : 7;
+      const a = -Math.PI/2 + i*Math.PI/5;
+      ctx.lineTo(Math.cos(a)*r, Math.sin(a)*r);
+    }
+    ctx.closePath();ctx.fill();
+    ctx.restore();
+  }
+
+  function drawFlakes(dt){
+    for(const f of flakes){
+      f.y += f.vy;
+      f.x += f.vx + Math.sin(f.p)*0.3;
+      f.p += 0.02;
+      if(f.y > H+5){ f.y = -5; f.x = Math.random()*W; }
+      if(f.x < -5) f.x = W+5;
+      if(f.x > W+5) f.x = -5;
+      ctx.globalAlpha = 0.75;
+      ctx.fillStyle = "#ffffff";
+      ctx.beginPath();ctx.arc(f.x,f.y,f.r,0,Math.PI*2);ctx.fill();
+    }
+    ctx.globalAlpha = 1;
+  }
+
+  // ---------- 主循环 ----------
+  function frame(t){
+    ctx.clearRect(0,0,W,H);
+    drawStars(t);
+    drawTree(t);
+    drawFlakes(1);
+    requestAnimationFrame(frame);
+  }
+
+  window.addEventListener("resize", ()=>{ resize(); buildStars(); buildFlakes(); });
+  resize(); buildStars(); buildFlakes();
+  requestAnimationFrame(frame);
+})();
+</script>
+</body>
+</html>
